@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Claude Usage</title>
+<style>
+  :root { color-scheme: dark; --acc: #d97757; }
+  body { margin: 0; padding: 10px 12px; font: 13px/1.45 system-ui, sans-serif; color: #e8eaed; background: transparent; }
+  .lbl { color: #9aa0a6; margin: 14px 0 6px; }
+  .lbl:first-child { margin-top: 2px; }
+  .card { background: #1b1d22; border: 1px solid #2a2e36; border-radius: 8px; padding: 9px 11px; }
+  .muted { color: #9aa0a6; }
+  .hint { color: #7d838b; font-size: 12px; margin-top: 6px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .btn { border: 1px solid #3a3f4b; background: #23262e; color: #e8eaed; border-radius: 6px; padding: 5px 10px; cursor: pointer; font: inherit; }
+  .btn:hover { border-color: var(--acc); }
+  .seg { display: inline-flex; border: 1px solid #3a3f4b; border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: #23262e; color: #e8eaed; padding: 5px 12px; cursor: pointer; font: inherit; }
+  .seg button.on { background: var(--acc); color: #0b0d11; font-weight: 700; }
+  .lim { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 5px 0; border-top: 1px solid #2a2e36; }
+  .lim:first-child { border-top: 0; }
+  .lim .bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: #2a2e36; overflow: hidden; }
+  .lim .bar i { display: block; height: 100%; background: var(--acc); }
+  .lim.this b { color: var(--acc); }
+  .ok { color: #3ddc84; }
+  .warn { color: #ff8a65; }
+</style>
+</head>
+<body>
+  <div class="lbl">Your limits</div>
+  <div class="card">
+    <div id="limits"><span class="muted">Reading…</span></div>
+    <div class="hint" id="when"></div>
+  </div>
+
+  <div class="lbl">The key shows</div>
+  <div class="card">
+    <div class="row">
+      <span class="seg"><button data-show="used">Used</button><button data-show="left">Left</button></span>
+      <button class="btn" id="all">Use on all keys</button><span class="hint ok" id="allMsg"></span>
+    </div>
+    <div class="hint">The key turns amber from 75 % used and red from 90 %. Press it to read the numbers again.</div>
+  </div>
+
+  <div class="hint" style="margin-top:12px">The numbers come from your Claude account, with the login Claude Code keeps on this computer (~/.claude). They are read every 3 minutes.</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+let ws = null, uuid = "", action = "", settings = {};
+const NAMES = { session: "5-hour", weekly: "Weekly (all models)", fable: "Weekly Fable" };
+
+function sendToPlugin(payload) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ event: "sendToPlugin", action, context: uuid, payload })); }
+function save(patch) { settings = { ...settings, ...patch }; sendToPlugin({ type: "settings", settings }); showMode(); }
+
+function showMode() {
+  const show = settings.show === "left" ? "left" : "used";
+  document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.show === show));
+}
+document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => save({ show: b.dataset.show })));
+$("all").onclick = () => {
+  sendToPlugin({ type: "showAll", show: settings.show === "left" ? "left" : "used" });
+  $("allMsg").textContent = "Done."; setTimeout(() => ($("allMsg").textContent = ""), 2000);
+};
+
+function until(t) {
+  const s = t - Date.now() / 1000;
+  if (s <= 0) return "now";
+  const m = Math.ceil(s / 60);
+  return m >= 1440 ? `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h` : m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+}
+function show(s) {
+  const rows = ["session", "weekly", "fable"].map((k) => {
+    const w = s[k], mine = s.kind === k ? " this" : "";
+    if (!w) return `<div class="lim${mine}"><b>${NAMES[k]}</b><span class="muted">${k === "fable" ? "no limit now" : "—"}</span></div>`;
+    const p = Math.round(w.percent), col = p >= 90 ? "#ff5252" : p >= 75 ? "#ffb547" : "";
+    return `<div class="lim${mine}"><b>${NAMES[k]}</b><span>${p}%${w.resetsAt ? ` · resets in ${until(w.resetsAt)}` : ""}</span>
+      <span class="bar"><i style="width:${Math.min(100, p)}%;${col ? `background:${col}` : ""}"></i></span></div>`;
+  });
+  $("limits").innerHTML = rows.join("");
+  const age = s.readAt ? Math.round(Date.now() / 1000 - s.readAt) : null;
+  $("when").innerHTML = (s.plan ? `Plan: ${esc(s.plan)}. ` : "")
+    + (age !== null ? `Read ${age < 60 ? "just now" : Math.round(age / 60) + " min ago"}.` : "")
+    + (s.problem ? ` <span class="warn">${esc(s.problem)}${/login|Log in/i.test(s.problem) ? " — start Claude Code and log in (/login)." : "."}</span>` : "");
+}
+
+function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+  uuid = inUUID;
+  let info = {};
+  try { info = typeof inActionInfo === "string" ? JSON.parse(inActionInfo) : inActionInfo || {}; } catch {}
+  action = info.action || "";
+  settings = (info.payload && info.payload.settings) || {};
+  showMode();
+  ws = new WebSocket("ws://127.0.0.1:" + inPort);
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ event: inRegisterEvent, uuid: inUUID }));
+    sendToPlugin({ type: "status" });
+    setInterval(() => sendToPlugin({ type: "status" }), 5000);
+  };
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.event === "didReceiveSettings" && m.payload && m.payload.settings) { settings = m.payload.settings; showMode(); }
+    if (m.event === "sendToPropertyInspector" && m.payload && m.payload.type === "status") {
+      if (m.payload.settings) settings = { ...m.payload.settings, ...settings };
+      showMode(); show(m.payload);
+    }
+  };
+}
+</script>
+</body>
+</html>

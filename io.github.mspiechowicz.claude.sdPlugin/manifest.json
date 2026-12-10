@@ -1,0 +1,83 @@
+{
+  "Name": "Claude Usage",
+  "Description": "Your Claude plan limits on Stream Deck keys: the 5-hour session limit, the weekly limit and the weekly Fable limit, with the time until each starts over. Uses your Claude Code login. Linux, native binary, nothing else to install.",
+  "Author": "frogius",
+  "Version": "1.0.0",
+  "Icon": "icon",
+  "Category": "Claude Usage",
+  "CategoryIcon": "icon",
+  "SDKVersion": 2,
+  "CodePaths": {
+    "x86_64-unknown-linux-gnu": "x86_64-unknown-linux-gnu/bin/claude-usage",
+    "aarch64-unknown-linux-gnu": "aarch64-unknown-linux-gnu/bin/claude-usage"
+  },
+  "CodePathLin": "x86_64-unknown-linux-gnu/bin/claude-usage",
+  "Software": {
+    "MinimumVersion": "6.0"
+  },
+  "OS": [
+    {
+      "Platform": "linux",
+      "MinimumVersion": "0"
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "5-Hour Limit",
+      "UUID": "io.github.mspiechowicz.claude.session",
+      "Icon": "icons/session",
+      "Tooltip": "How much of the 5-hour session limit is used and when it starts over. Press to read it again.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "icons/key-session",
+          "Title": "",
+          "ShowTitle": false
+        }
+      ],
+      "PropertyInspectorPath": "pi/inspector.html"
+    },
+    {
+      "Name": "Weekly Limit",
+      "UUID": "io.github.mspiechowicz.claude.weekly",
+      "Icon": "icons/weekly",
+      "Tooltip": "How much of the weekly limit (all models) is used and when it starts over. Press to read it again.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "icons/key-weekly",
+          "Title": "",
+          "ShowTitle": false
+        }
+      ],
+      "PropertyInspectorPath": "pi/inspector.html"
+    },
+    {
+      "Name": "Fable Weekly Limit",
+      "UUID": "io.github.mspiechowicz.claude.fable",
+      "Icon": "icons/fable",
+      "Tooltip": "How much of the weekly Fable limit is used and when it starts over. Press to read it again.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Image": "icons/key-fable",
+          "Title": "",
+          "ShowTitle": false
+        }
+      ],
+      "PropertyInspectorPath": "pi/inspector.html"
+    }
+  ]
+}
