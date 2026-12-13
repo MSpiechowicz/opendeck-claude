@@ -14,6 +14,7 @@ pub const PRESS_MS: f64 = 700.0;
 /// What a key shows.
 #[derive(Clone, Debug, Default)]
 pub struct Model {
+	pub color: String,
 	/// session, weekly, fable
 	pub kind: String,
 	/// Instead of numbers: (big text, small text), e.g. ("—", "No data")
@@ -77,14 +78,14 @@ fn esc(s: &str) -> String {
 	s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// The colour for how much is used: Claude orange, amber from 75 %, red from 90 %.
-pub fn usage_color(used: f64) -> &'static str {
+/// The colour for how much is used: selected color, amber from 75 %, red from 90 %.
+pub fn usage_color(used: f64, accent: &str) -> &str {
 	if used >= 90.0 {
 		FAIL
 	} else if used >= 75.0 {
 		WARN
 	} else {
-		ACC
+		accent
 	}
 }
 
@@ -238,7 +239,7 @@ pub fn render_key(m: &Model, a: Anim) -> String {
 		return message(m, big, small, a);
 	}
 	let limit = m.used >= 100.0;
-	let c = if m.stale { OFF } else { usage_color(m.used) };
+	let c = if m.stale { OFF } else { usage_color(m.used, &m.color) };
 	let head = if m.left { format!("{} LEFT", title(&m.kind)) } else { title(&m.kind).to_string() };
 	let mut body = ring(m.level, c);
 	body += &if limit { text("MAX", 72.0, 77.5, 17.0, c) } else { text(&format!("{}%", m.percent), 72.0, 77.5, 20.0, TEXT) };
@@ -268,7 +269,7 @@ pub fn sample(kind: &str) -> Model {
 		"weekly" => (36.0, "5d 14h"),
 		_ => (52.0, "5d 14h"),
 	};
-	Model { kind: kind.into(), percent: used as i64, level: used / 100.0, used, resets_in: Some(resets.into()), ..Default::default() }
+	Model { color: ACC.into(), kind: kind.into(), percent: used as i64, level: used / 100.0, used, resets_in: Some(resets.into()), ..Default::default() }
 }
 
 /// Small icon for the action list: a ring around the window's short name.
@@ -332,9 +333,9 @@ mod tests {
 
 	#[test]
 	fn colours_follow_usage() {
-		assert_eq!(usage_color(10.0), ACC);
-		assert_eq!(usage_color(75.0), WARN);
-		assert_eq!(usage_color(90.0), FAIL);
+		assert_eq!(usage_color(10.0, ACC), ACC);
+		assert_eq!(usage_color(75.0, ACC), WARN);
+		assert_eq!(usage_color(90.0, ACC), FAIL);
 	}
 
 	#[test]

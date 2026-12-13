@@ -157,6 +157,10 @@ async fn talks_openaction() {
 	send(&mut ws, ev("willAppear", "fable", "f", json!({}))).await;
 	expect_image(&mut ws, "f", &[">No limit now<"]).await;
 
+	send(&mut ws, json!({"event":"sendToPlugin","action":format!("{PREFIX}.session"),"context":"s","payload":{"type":"settings","settings":{"color":"#63d5ff"}}})).await;
+	assert_eq!(expect(&mut ws, "setSettings", "s").await["payload"]["color"], "#63d5ff");
+	expect_image(&mut ws, "s", &["#63d5ff"]).await;
+
 	// A press reads again: now there is a Fable limit, nearly used up (red).
 	fake.lock().unwrap().reply = (200, usage(40.0, Some(95.0)));
 	send(&mut ws, ev("keyDown", "fable", "f", Value::Null)).await;
@@ -175,12 +179,13 @@ async fn talks_openaction() {
 	assert_eq!(status["fable"]["percent"], 95.0);
 
 	// Used / left on every key.
-	send(&mut ws, json!({ "event": "sendToPlugin", "action": format!("{PREFIX}.session"), "context": "s", "payload": { "type": "showAll", "show": "left" } })).await;
+	send(&mut ws, json!({ "event": "sendToPlugin", "action": format!("{PREFIX}.session"), "context": "s", "payload": { "type": "showAll", "color": "#63d5ff", "show": "left" } })).await;
 	let mut saved = std::collections::BTreeSet::new();
 	while saved.len() < 3 {
 		let m = recv(&mut ws).await;
 		if m["event"] == "setSettings" {
 			assert_eq!(m["payload"]["show"], "left");
+			assert_eq!(m["payload"]["color"], "#63d5ff");
 			saved.insert(m["context"].as_str().unwrap().to_string());
 		}
 	}

@@ -16,12 +16,12 @@
   .btn:hover { border-color: var(--acc); }
   .seg { display: inline-flex; border: 1px solid #3a3f4b; border-radius: 6px; overflow: hidden; }
   .seg button { border: 0; background: #23262e; color: #e8eaed; padding: 5px 12px; cursor: pointer; font: inherit; }
-  .seg button.on { background: var(--acc); color: #0b0d11; font-weight: 700; }
+  .seg button.on { background: #d97757; color: #0b0d11; font-weight: 700; }
   .lim { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 5px 0; border-top: 1px solid #2a2e36; }
   .lim:first-child { border-top: 0; }
   .lim .bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: #2a2e36; overflow: hidden; }
   .lim .bar i { display: block; height: 100%; background: var(--acc); }
-  .lim.this b { color: var(--acc); }
+  input[type=color] { width:42px; height:30px; padding:2px; cursor:pointer; background:#23262e; border:1px solid #555; border-radius:6px; }
   .ok { color: #3ddc84; }
   .warn { color: #ff8a65; }
 </style>
@@ -37,6 +37,10 @@
   <div class="card">
     <div class="row">
       <span class="seg"><button data-show="used">Used</button><button data-show="left">Left</button></span>
+      <label for="color">Key color</label>
+      <input type="color" id="color" value="#d97757">
+      <button class="btn" data-color="#d97757">Orange</button>
+      <button class="btn" data-color="#ffffff">White</button>
       <button class="btn" id="all">Use on all keys</button><span class="hint ok" id="allMsg"></span>
     </div>
     <div class="hint">The key turns amber from 75 % used and red from 90 %. Press it to read the numbers again.</div>
@@ -54,12 +58,17 @@ function sendToPlugin(payload) { if (ws && ws.readyState === 1) ws.send(JSON.str
 function save(patch) { settings = { ...settings, ...patch }; sendToPlugin({ type: "settings", settings }); showMode(); }
 
 function showMode() {
+  const color = /^#[a-f0-9]{6}$/i.test(settings.color) ? settings.color : "#d97757";
+  $("color").value = color;
+  document.documentElement.style.setProperty("--acc", color);
   const show = settings.show === "left" ? "left" : "used";
   document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.show === show));
 }
 document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => save({ show: b.dataset.show })));
+$("color").onchange = () => save({ color: $("color").value });
+document.querySelectorAll("[data-color]").forEach(b => b.onclick = () => save({color: b.dataset.color}));
 $("all").onclick = () => {
-  sendToPlugin({ type: "showAll", show: settings.show === "left" ? "left" : "used" });
+  sendToPlugin({ type: "showAll", color: $("color").value, show: settings.show === "left" ? "left" : "used" });
   $("allMsg").textContent = "Done."; setTimeout(() => ($("allMsg").textContent = ""), 2000);
 };
 

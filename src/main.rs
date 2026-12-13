@@ -165,13 +165,16 @@ impl Handler {
 				render_one(&ctx, true).await;
 			}
 			Some("showAll") if payload["show"].is_string() => {
-				// used / left on every key of this plugin
+				let color = payload.get("color").map(keys::key_color);
 				let changed: Vec<(String, serde_json::Map<String, Value>)> = {
 					let mut st = state();
 					st.keys
 						.iter_mut()
 						.map(|(c, k)| {
 							k.settings.insert("show".into(), payload["show"].clone());
+							if let Some(color) = color {
+								k.settings.insert("color".into(), Value::from(color));
+							}
 							(c.clone(), k.settings.clone())
 						})
 						.collect()

@@ -9,11 +9,18 @@ pub const PREFIX: &str = "io.github.mspiechowicz.claude.";
 /// Numbers older than this are shown as offline.
 const STALE_SECS: i64 = 15 * 60;
 
+pub fn key_color(value: &Value) -> &str {
+	value.as_str()
+		.filter(|s| s.len() == 7 && s.starts_with('#') && s.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit))
+		.unwrap_or(render::ACC)
+}
+
 pub fn with_defaults(settings: &Value) -> Map<String, Value> {
 	let Value::Object(mut m) = json!({ "show": "used" }) else { unreachable!() };
 	if let Some(s) = settings.as_object() {
 		m.extend(s.iter().map(|(k, v)| (k.clone(), v.clone())));
 	}
+	m.insert("color".into(), Value::from(key_color(&settings["color"])));
 	m
 }
 
@@ -74,7 +81,7 @@ impl Key {
 	}
 
 	pub fn model(&self, snap: &Snapshot, now: i64) -> Model {
-		let mut m = Model { kind: self.kind.clone(), left: self.shows_left(), ..Default::default() };
+		let mut m = Model { kind: self.kind.clone(), left: self.shows_left(), color: key_color(&self.settings["color"]).into(), ..Default::default() };
 		let msg = |big: &str, small: &str| Some((big.to_string(), small.to_string()));
 		if !snap.done {
 			m.message = msg("…", "Reading…");
@@ -194,6 +201,13 @@ mod tests {
 
 	fn key(kind: &str, settings: Value) -> Key {
 		Key::new(&format!("{PREFIX}{kind}"), &settings)
+	}
+
+	#[test]
+	fn color_defaults_and_validation() {
+		for settings in [json!({}), json!({"color":"#fff"}), json!({"color":"url(x)"})] {
+			assert_eq!(key("session", settings).model(&snap(), NOW).color, "#d97757");
+		}
 	}
 
 	#[test]
