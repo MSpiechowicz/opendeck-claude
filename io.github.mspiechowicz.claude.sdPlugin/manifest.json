@@ -2,7 +2,7 @@
   "Name": "Claude Usage",
   "Description": "Your Claude plan limits on Stream Deck keys: the 5-hour session limit, the weekly limit and the weekly Fable limit, with the time until each starts over. Uses your Claude Code login. Linux, native binary, nothing else to install.",
   "Author": "frogius",
-  "Version": "1.0.0",
+  "Version": "1.1.0",
   "Icon": "icon",
   "Category": "Claude Usage",
   "CategoryIcon": "icon",
