@@ -2,9 +2,7 @@
 //! limit, as Claude Code's own `/usage` shows them.
 //!
 //! The numbers come from Anthropic's usage endpoint, asked with the login Claude Code
-//! keeps in `~/.claude/.credentials.json`. The file is read again before every request,
-//! so the plugin always uses the token Claude Code last refreshed; the plugin never
-//! refreshes it itself (that would rotate the refresh token from under Claude Code).
+//! keeps on disk. Renew expired credentials even when Claude Code is idle.
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -172,14 +170,89 @@ fn credentials_path() -> PathBuf {
 	dir.join(".credentials.json")
 }
 
-fn read_login() -> Option<Login> {
-	let v: Value = serde_json::from_str(&std::fs::read_to_string(credentials_path()).ok()?).ok()?;
+fn read_login(path: &std::path::Path) -> Option<Login> {
+	let v: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
 	let o = &v["claudeAiOauth"];
 	Some(Login {
 		token: o["accessToken"].as_str().filter(|t| !t.is_empty())?.to_string(),
 		expires_at: o["expiresAt"].as_i64().map(|ms| ms / 1000),
 		plan: o["subscriptionType"].as_str().map(String::from),
 	})
+}
+
+fn expired(login: &Login) -> bool {
+	login.expires_at.is_some_and(|e| e <= now_secs())
+}
+
+fn current_login(agent: &ureq::Agent) -> Option<Login> {
+	let path = credentials_path();
+	let login = read_login(&path)?;
+	if !expired(&login) || std::env::var_os("CLAUDE_USAGE_URL").is_some() {
+		return Some(login);
+	}
+	renew(&path, |token| {
+		let body = serde_json::json!({
+			"grant_type": "refresh_token",
+			"refresh_token": token,
+			"client_id": "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+		});
+		let mut response = agent.post("https://platform.claude.com/v1/oauth/token")
+			.header("Content-Type", "application/json")
+			.send(body.to_string().as_str()).ok()?;
+		if response.status().as_u16() != 200 {
+			log::warn!("Claude login renewal returned HTTP {}", response.status());
+			return None;
+		}
+		serde_json::from_str(&response.body_mut().read_to_string().ok()?).ok()
+	});
+	read_login(&path)
+}
+
+fn renew(path: &std::path::Path, exchange: impl FnOnce(&str) -> Option<Value>) -> Option<()> {
+	use std::{fs, io::Write, os::unix::fs::OpenOptionsExt};
+
+	// Serialize plugin readers, including --usage. Recheck after acquiring the lock.
+	let dir = path.parent()?;
+	let guard = fs::File::open(dir).ok()?;
+	guard.try_lock().ok()?;
+	if path.is_symlink() || dir.join(".oauth_refresh.lock").exists() {
+		return None;
+	}
+	let original = fs::read(path).ok()?;
+	let mut doc: Value = serde_json::from_slice(&original).ok()?;
+	let oauth = &doc["claudeAiOauth"];
+	if oauth["expiresAt"].as_i64()? / 1000 > now_secs() {
+		return None;
+	}
+	let token = oauth["refreshToken"].as_str().filter(|s| !s.is_empty())?.to_owned();
+	// Verify we can create a private replacement before requesting rotation.
+	let temp = dir.join(format!(".credentials.{}.tmp", std::process::id()));
+	let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp).ok()?;
+	let result = (|| {
+		let reply = exchange(&token)?;
+		let oauth = &mut doc["claudeAiOauth"];
+		let access = reply["access_token"].as_str().filter(|s| !s.is_empty())?;
+		let expires = reply["expires_in"].as_i64().filter(|n| *n > 0)?;
+		oauth["accessToken"] = access.into();
+		oauth["expiresAt"] = now_secs().checked_add(expires)?.checked_mul(1000)?.into();
+		if let Some(next) = reply["refresh_token"].as_str().filter(|s| !s.is_empty()) {
+			oauth["refreshToken"] = next.into();
+			if let Some(ttl) = reply["refresh_token_expires_in"].as_i64() {
+				oauth["refreshTokenExpiresAt"] = now_secs().checked_add(ttl)?.checked_mul(1000)?.into();
+			}
+		}
+		file.write_all(doc.to_string().as_bytes()).ok()?;
+		file.sync_all().ok()?;
+		// Claude Code may have signed in or refreshed during the network call.
+		if fs::read(path).ok()? != original || dir.join(".oauth_refresh.lock").exists() {
+			return None;
+		}
+		fs::rename(&temp, path).ok()
+	})();
+	if result.is_none() {
+		let _ = fs::remove_file(temp);
+	}
+	result
 }
 
 // ---- reading ----
@@ -190,7 +263,7 @@ fn agent() -> ureq::Agent {
 	// cross-compiles with plain gcc, unlike aws-lc, and a usage reading needs no more.
 	#[allow(deprecated)]
 	let _ = rustls::crypto::ring::default_provider().install_default();
-	ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15))).http_status_as_error(false).build().into()
+	ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15))).max_redirects(0).http_status_as_error(false).build().into()
 }
 
 enum Outcome {
@@ -256,12 +329,12 @@ pub fn start(on_change: impl Fn(Snapshot) + Send + 'static) -> mpsc::Sender<Job>
 				if !(pressed && last.is_some_and(|t| t.elapsed() < min_gap())) {
 					wait = EVERY;
 					last = Some(Instant::now());
-					match read_login() {
+					match current_login(&agent) {
 						None => snap.problem = Some(Problem::NoLogin),
-						Some(login) if login.expires_at.is_some_and(|e| e <= now_secs()) => {
+						Some(login) if expired(&login) => {
 							snap.plan = login.plan;
 							snap.problem = Some(Problem::Expired);
-							wait = Duration::from_secs(30); // Claude Code may refresh it any moment
+
 						}
 						Some(login) => {
 							snap.plan = login.plan.clone();
@@ -296,11 +369,11 @@ pub fn start(on_change: impl Fn(Snapshot) + Send + 'static) -> mpsc::Sender<Job>
 
 /// Reads once, for `--usage`.
 pub fn read_once() -> Result<(Usage, Option<String>), Problem> {
-	let login = read_login().ok_or(Problem::NoLogin)?;
-	if login.expires_at.is_some_and(|e| e <= now_secs()) {
+	let agent = agent();
+	let login = current_login(&agent).ok_or(Problem::NoLogin)?;
+	if expired(&login) {
 		return Err(Problem::Expired);
 	}
-	let agent = agent();
 	match read(&agent, &login) {
 		Outcome::Read(u) => Ok((u, login.plan)),
 		Outcome::Failed(p) => Err(p),
@@ -312,6 +385,40 @@ pub fn read_once() -> Result<(Usage, Option<String>), Problem> {
 mod tests {
 	use super::*;
 	use serde_json::json;
+	#[test]
+	fn idle_login_renewal() {
+		use std::{fs, os::unix::fs::PermissionsExt};
+		let dir = std::env::temp_dir().join(format!("claude-renew-{}", std::process::id()));
+		fs::create_dir(&dir).unwrap();
+		let path = dir.join(".credentials.json");
+		let original = json!({"other":42,"claudeAiOauth":{"accessToken":"old","refreshToken":"secret","expiresAt":0,"subscriptionType":"max"}}).to_string();
+		fs::write(&path, &original).unwrap();
+		let reply = json!({"access_token":"new","refresh_token":"rotated","expires_in":3600});
+		assert!(renew(&path, |_| Some(json!({}))).is_none());
+		assert_eq!(fs::read_to_string(&path).unwrap(), original);
+		renew(&path, |token| {
+			assert_eq!(token, "secret");
+			Some(reply.clone())
+		}).unwrap();
+		let login = read_login(&path).unwrap();
+		assert!(!expired(&login));
+		assert_eq!(login.token, "new");
+		assert_eq!(login.plan.as_deref(), Some("max"));
+		assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+		let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+		assert_eq!(saved["other"], 42);
+		assert_eq!(saved["claudeAiOauth"]["refreshToken"], "rotated");
+		renew(&path, |_| panic!("still valid"));
+		fs::write(&path, original).unwrap();
+		assert!(renew(&path, |_| {
+			fs::write(&path, "changed").unwrap();
+			Some(reply)
+		}).is_none());
+		assert_eq!(fs::read_to_string(&path).unwrap(), "changed");
+		fs::remove_file(path).unwrap();
+		fs::remove_dir(dir).unwrap();
+	}
+
 
 	#[test]
 	fn times() {

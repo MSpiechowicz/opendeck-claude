@@ -20,7 +20,9 @@ In a key's settings you can choose to show what is **used** or what is **left**,
 
 ## How it works
 
-The plugin reads the Claude Code login from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`). It asks Anthropic's usage endpoint (`https://api.anthropic.com/api/oauth/usage`) for the same numbers Claude Code's `/usage` shows. It reads the file again before every request, so it always uses the token Claude Code last refreshed. The plugin never refreshes or changes the login itself. The token is sent only to `api.anthropic.com`.
+The plugin reads the Claude Code login from `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR`). It asks Anthropic's usage endpoint (`https://api.anthropic.com/api/oauth/usage`) for the same numbers Claude Code's `/usage` shows. This includes Docker sessions billed to the same plan. No active desktop session or Docker access is needed.
+
+When the host access token expires, the plugin sends the refresh token to `https://platform.claude.com/v1/oauth/token` and atomically replaces the credentials file with owner-only permissions. This also applies to `--usage`. Keep the host login writable and sign in separately in containers that maintain their own credentials. Copying a login between machines or containers can leave stale tokens after rotation.
 
 The usage endpoint is the one Claude Code uses; it is not a documented public API, so a change on Anthropic's side could break the keys until the plugin is updated.
 
@@ -53,7 +55,7 @@ setsid opendeck >/dev/null 2>&1 &
 ### Troubleshooting
 
 - **"No login":** Claude Code is not logged in on this computer. Run `claude`, then `/login`.
-- **"Login expired" / "Log in again":** the token ran out or was turned down. Using Claude Code once refreshes it; the keys pick the new one up within a minute.
+- **"Login expired" / "Log in again":** check that OpenDeck can write to the Claude configuration directory. If renewal keeps failing, run `/login` in Claude Code and press a key to retry.
 - **"Offline":** the numbers could not be read for 15 minutes (no network, or Anthropic's side). The keys come back by themselves.
 - **Check by hand:** `target/release/claude-usage --usage` prints what the plugin reads.
 
