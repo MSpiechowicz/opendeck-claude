@@ -6,6 +6,8 @@
 
 ⬇️ **Download ready-to-install zip:** [`ClaudeUsage.zip`](https://github.com/MSpiechowicz/opendeck-claude/releases/latest/download/ClaudeUsage.zip) (always the latest version; release notes and older versions are on the [Releases page](https://github.com/MSpiechowicz/opendeck-claude/releases/latest)). See [Installation](#installation) below.
 
+🧩 **More OpenDeck plugins:** see all of them at [opendeck-plugins.mspiechowicz.com](https://opendeck-plugins.mspiechowicz.com/).
+
 ## Keys
 
 | Key | What it shows |
